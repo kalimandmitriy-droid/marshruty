@@ -786,9 +786,10 @@
   const rowsBox = $("rows");
   const blankRow = (region, place) => ({ region:region || "Адыгея", place:place || "", street:"", house:"", time:"", phone:"", note:"" });
   const filled = r => !!((r.place || "").trim() || (r.street || "").trim());
+  const hasAddress = r => filled(r) || Boolean(String(r.house || "").trim());
   let rows = [];
   function saveRows(){ store.set("rows", JSON.stringify(rows)); updateCount(); }
-  function updateCount(){ const n = rows.filter(filled).length; $("rowCount").textContent = n ? "— " + n : ""; }
+  function updateCount(){ const n = rows.filter(hasAddress).length; $("rowCount").textContent = n ? "— " + n : ""; }
   function markTime(sel){ sel.classList.toggle("ok", !!sel.value); sel.title = sel.value ? "Срочный: поедет первым" : "Без времени"; }
   function makeRow(r, idx){
     const d = document.createElement("div"); d.className = "arow";
@@ -840,7 +841,7 @@
   }
   $("addRow").addEventListener("click", () => {
     const last = rows[rows.length - 1];
-    if (last && !filled(last)) { rowsBox.lastChild.querySelector(".f-place").focus(); return; }
+    if (last && !hasAddress(last)) { rowsBox.lastChild.querySelector(".f-place").focus(); return; }
     rows.push(blankRow(last && last.region, last && last.place)); renderRows(); saveRows();
     rowsBox.lastChild.querySelector(last && last.place ? ".f-street" : ".f-place").focus();
   });
@@ -859,15 +860,15 @@
     if (!routeScanner || event.origin !== officeOrigin || event.source !== routeScanner) return;
     const payload = event.data;
     if (payload?.type !== "route-ocr-result" || !Array.isArray(payload.rows) || payload.rows.length > 300) return;
-    const added = payload.rows.filter(row => row && (row.place || row.street)).map(row => {
+    const added = payload.rows.filter(row => row && typeof row === "object").map(row => {
       const result = blankRow(typeof row.region === "string" ? row.region.trim().slice(0, 300) : "");
       for (const field of ["place","street","house","phone","time","note"]) {
         if (typeof row[field] === "string") result[field] = row[field].slice(0, 300);
       }
       return result;
-    });
+    }).filter(hasAddress);
     if (!added.length) return;
-    rows = rows.filter(filled).concat(added);
+    rows = rows.filter(hasAddress).concat(added);
     renderRows();
     saveRows();
     event.source.postMessage({type:"route-ocr-accepted"}, officeOrigin);
@@ -877,7 +878,7 @@
   $("bulkBtn").addEventListener("click", () => { const b = $("bulkBox"); b.hidden = !b.hidden; if (!b.hidden) $("bulk").focus(); });
   $("bulkAdd").addEventListener("click", () => {
     const add = $("bulk").value.split("\n").map(x => x.trim()).filter(Boolean).map(parseBulk).filter(filled);
-    rows = rows.filter(filled).concat(add);
+    rows = rows.filter(hasAddress).concat(add);
     if (!rows.length) rows.push(blankRow());
     renderRows(); saveRows();
     $("bulk").value = ""; $("bulkBox").hidden = true;
@@ -974,6 +975,11 @@
     const key = el.key.value.trim();
     if (!key){ el.keyHelp.open = true; setStatus("Сначала вставьте ключ «JavaScript API» (инструкция выше).", true); return; }
     store.set("key", key); store.set("geokey", el.geokey.value.trim());
+    const incomplete = rows.findIndex(r => hasAddress(r) && !filled(r));
+    if (incomplete >= 0){
+      setStatus("Дополните адрес в строке " + (incomplete + 1) + ". Укажите населённый пункт или улицу.", true);
+      return;
+    }
     const items = rows.map((r, idx) => ({ r, idx })).filter(o => filled(o.r));
     if (!items.length){ setStatus("Впишите хотя бы один адрес.", true); return; }
     const k = Math.max(1, Math.min(8, parseInt(el.workers.value, 10) || 1));
